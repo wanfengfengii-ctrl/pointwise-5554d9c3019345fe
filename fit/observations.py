@@ -14,9 +14,10 @@ class TrialObservation:
     origin: list[int]
     raw: dict[str, list[int]]
     corrected: dict[str, list[int]]
+    covered_hole_source: dict | None = None
 
 
-def build_observation(use: FixtureUse, trial, revision):
+def build_observation(use: FixtureUse, trial, revision, covered=None):
     duty = use.handoff['duty']
     if (trial['set_id'], trial['piece_id']) != (duty['set_id'], duty['piece_id']):
         raise BusinessError(409, 'trial_piece_mismatch', trial_id=use.trial_id)
@@ -24,15 +25,27 @@ def build_observation(use: FixtureUse, trial, revision):
         raise BusinessError(409, 'trial_revision_mismatch', revision_id=duty['revision_id'])
     piece = get_piece_spec(revision.pieces, duty['slot'])
     points = [rule.name for rule in piece.measurements]
-    fields(trial['readings'], points)
+    if covered is None:
+        fields(trial['readings'], points)
+    else:
+        expected = [name for name in points if name != covered['hole']]
+        fields(trial['readings'], expected)
+        if covered['hole'] not in points:
+            raise BusinessError(409, 'covered_hole_not_in_piece', hole=covered['hole'])
     offset = parse_point_mm(use.calibration['offset'], 'offset')
     raw = {}
     corrected = {}
     for name in points:
+        if covered is not None and name == covered['hole']:
+            continue
         reading = parse_point_mm(trial['readings'][name], name)
         raw[name] = reading.payload()
         corrected[name] = (reading - offset).payload()
-    return TrialObservation(use.handoff, use.fixture_id, use.calibration, piece.origin.payload(), raw, corrected)
+    if covered is not None:
+        corrected[covered['hole']] = list(covered['corrected'])
+    return TrialObservation(use.handoff, use.fixture_id, use.calibration, piece.origin.payload(),
+                            raw, corrected,
+                            None if covered is None else covered['source'])
 
 
 def get_observed_anchor(observation, hole):

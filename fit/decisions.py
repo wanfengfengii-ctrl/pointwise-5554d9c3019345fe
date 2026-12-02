@@ -2,13 +2,15 @@ from dataclasses import asdict, dataclass
 
 from bench.assignment import get_fixture_use
 from bench.return_log import get_fixture_return, return_fixture
+from fit import covered as covered_hole
 from fit.followup import build_replacement_duties, get_replacement_duties, get_replacement_duty
 from fit.observations import build_observation
 from fit.store import load_piece_decision, load_trial_by_request, save_followup, save_trial_decision
 from fit.tolerances import measure_deviations
 from pattern.pieces import get_piece_spec
 from pattern.revisions import get_frozen_revision
-from workshop_http import BusinessError, fields, fingerprint, identifier
+from pattern.sets import get_set_configuration
+from workshop_http import BusinessError, fingerprint, identifier, request_json, fields
 
 
 @dataclass(frozen=True)
@@ -29,8 +31,9 @@ def get_trial_decision(db, request_id):
     return result
 
 
-def submit_trial(db, trial):
-    fields(trial, ('request_id', 'set_id', 'piece_id', 'revision_id', 'readings'), ('decision',))
+def submit_trial(db, trial, cut_url=None, live_handoff=None):
+    fields(trial, ('request_id', 'set_id', 'piece_id', 'revision_id', 'readings'),
+           ('decision', 'covered_evidence_id'))
     request_id = identifier(trial['request_id'], 'request_id')
     set_id = identifier(trial['set_id'], 'set_id')
     piece_id = identifier(trial['piece_id'], 'piece_id')
@@ -48,7 +51,14 @@ def submit_trial(db, trial):
         raise BusinessError(409, 'piece_already_decided', piece_id=piece_id)
     handoff_duty = use.handoff['duty']
     revision = get_frozen_revision(db, handoff_duty['revision_id'])
-    observation = build_observation(use, trial, revision)
+    covered = None
+    if 'covered_evidence_id' in trial:
+        live = live_handoff() if live_handoff is not None else None
+        covered = covered_hole.resolve(db, get_set_configuration(db, set_id),
+                                       get_replacement_duty(db, set_id, piece_id),
+                                       get_piece_spec(revision.pieces, handoff_duty['slot']),
+                                       use.handoff, live, trial['covered_evidence_id'])
+    observation = build_observation(use, trial, revision, covered)
     piece = get_piece_spec(revision.pieces, handoff_duty['slot'])
     deviations = measure_deviations(observation, piece)
     children = []

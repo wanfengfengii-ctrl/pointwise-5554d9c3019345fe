@@ -56,8 +56,9 @@ python3 -B -m cut.service --db cut.sqlite --port 8061 --workshop-url http://127.
 | --- | --- |
 | `POST /cuts/accept` | `request_id`、`set_id`、`piece_id`。核实原片或正式后继，返回 `intake_id`、`duty`、`plan`。首件 201，同号同参或同责任经其他号复认均返回原件及 200。复认所用办理号也可查回。 |
 | `GET /intakes/{request_id}` | 按办理号读取固定接件。 |
-| `POST /cuts/return` | `intake_id`、`set_id`、`piece_id`、`production`。`production` 记录按清单完成的有序 `outline` 和 `holes`，各条含 `name` 和 `point`。首次交回 201，同件重交 200，归属始终使用实际首接件号。 |
-| `GET /handoffs/{set_id}/{piece_id}` | 固定的实际制作和交回凭据。 |
+| `POST /cuts/return` | `intake_id`、`set_id`、`piece_id`、`production`。`production` 记录按清单完成的有序 `outline` 和 `holes`，各条含 `name` 和 `point`。遮孔件另带 `covered_hole`，见 `COVERED_HOLE.md`。首次交回 201，同件重交 200，归属始终使用实际首接件号。 |
+| `POST /cuts/covered-evidence` | 补交某遮孔件的原始现场记录：`request_id`、`set_id`、`piece_id`、`evidence_id`、`events`。新增 201，同参复领 200，返回该件已确认交回及截至当时的全部记录。 |
+| `GET /handoffs/{set_id}/{piece_id}` | 固定的实际制作和交回凭据；遮孔件按查询时点附带 `covered_hole` 及已收记录。 |
 
 ## 计算和失败语义
 
@@ -65,4 +66,4 @@ python3 -B -m cut.service --db cut.sqlite --port 8061 --workshop-url http://127.
 
 请求结构、坐标、缺测或非法配置返回 400；未知版、责任、未交回片或未知办理号返回 404。办理号冲突、错片、错版、样架不合用、超差未定后续和接合不符返回 409，响应含 `error` 和相关业务详情。样架占用校验失败保留已有有效占用。制作台不可达时，已记入的试装裁决仍可查询，无法查实的送办列为 `unconfirmed`；依赖制作事实的直接请求可返回 503。签交待齐时 `pieces` 为空且 `first_receipt` 为空。GET 刷新待齐信息，正式签发由 POST 办理。提交失败返回 503，事务回滚且无新增成功件或首执，原号可重试。已签内容从签存快照读回。
 
-`tests/test_prepare.py` 覆盖 v1–v2 及初始化、非对称清单、错片和非法尺寸。`tests/test_fit.py` 覆盖 v3–v5、v7 及测点、样架、版号、返切出处、实际复认和交回。`tests/test_release.py` 覆盖 v6、v8 及延后办理、实测搭接、签存提交失败、重开和未知号。
+`tests/test_prepare.py` 覆盖 v1–v2 及初始化、非对称清单、错片和非法尺寸。`tests/test_fit.py` 覆盖 v3–v5、v7 及测点、样架、版号、返切出处、实际复认和交回。`tests/test_release.py` 覆盖 v6、v8 及延后办理、实测搭接、签存提交失败、重开和未知号。`tests/test_covered.py` 覆盖遮孔续验的启用、交回、补交、两种口径、202 保留占架、断联签交及串件拒绝。

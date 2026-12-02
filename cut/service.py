@@ -3,6 +3,7 @@ from contextlib import closing
 from dataclasses import asdict
 from http.server import ThreadingHTTPServer
 
+from cut.covered import supplement_evidence
 from cut.handoff import get_handoff, return_piece
 from cut.intake import accept_cut, get_intake
 from cut.store import cut_transaction, find_intake_by_request, find_intake_by_responsibility, open_cut_store
@@ -38,11 +39,15 @@ class CutRequestHandler(JsonHandler):
             if method == 'POST' and path == ('cuts', 'return'):
                 with cut_transaction(db):
                     receipt, created = return_piece(db, body)
-                return (201 if created else 200), asdict(receipt)
+                return (201 if created else 200), receipt
+            if method == 'POST' and path == ('cuts', 'covered-evidence'):
+                with cut_transaction(db):
+                    receipt, created = supplement_evidence(db, body)
+                return (201 if created else 200), receipt
             if method == 'GET' and len(path) == 2 and path[0] == 'intakes':
                 return 200, asdict(get_intake(db, identifier(path[1], 'request_id')))
             if method == 'GET' and len(path) == 3 and path[0] == 'handoffs':
-                return 200, asdict(get_handoff(db, identifier(path[1], 'set_id'), identifier(path[2], 'piece_id')))
+                return 200, get_handoff(db, identifier(path[1], 'set_id'), identifier(path[2], 'piece_id'))
         raise BusinessError(404, 'unknown_route')
 
 

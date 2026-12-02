@@ -17,7 +17,8 @@ from pattern.join_rules import joint_anchor_keys
 from pattern.pieces import get_piece_spec
 from pattern.revisions import get_frozen_revision
 from pattern.sets import get_set_configuration, initialize_set
-from workshop_http import BusinessError, JsonHandler, fields, identifier, peer_address, request_json, server_url, unique_ids
+from workshop_http import (BusinessError, JsonHandler, PeerUnavailable, fields, identifier, peer_address,
+                           request_json, server_url, unique_ids)
 
 
 class WorkshopRequestHandler(JsonHandler):
@@ -62,8 +63,20 @@ class WorkshopRequestHandler(JsonHandler):
         delivery = query.get('delivery', ['auto'])
         if set(query) - {'delivery'} or delivery not in (['auto'], ['defer']):
             raise BusinessError(400, 'invalid_query')
+        set_id = body.get('set_id')
+        piece_id = body.get('piece_id')
+
+        def live_handoff():
+            if not isinstance(set_id, str) or not isinstance(piece_id, str):
+                return None
+            try:
+                status, reply = request_json(self.server.peer, 'GET', f'/handoffs/{set_id}/{piece_id}')
+            except PeerUnavailable:
+                return None
+            return reply if status == 200 else None
+
         with fit_transaction(db):
-            created = submit_trial(db, body)
+            created = submit_trial(db, body, live_handoff=live_handoff)
         request_id = body['request_id']
         result = get_trial_decision(db, request_id)
         result['delivery'] = ([] if delivery == ['defer'] else

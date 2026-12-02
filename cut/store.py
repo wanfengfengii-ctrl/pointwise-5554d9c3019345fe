@@ -28,6 +28,38 @@ CREATE TABLE IF NOT EXISTS handoffs (
     payload TEXT NOT NULL,
     PRIMARY KEY(set_id, piece_id)
 );
+CREATE TABLE IF NOT EXISTS covered_handoffs (
+    set_id TEXT NOT NULL,
+    piece_id TEXT NOT NULL,
+    evidence_id TEXT NOT NULL,
+    intake_id TEXT NOT NULL,
+    parent_handoff_id TEXT NOT NULL,
+    decision_id TEXT NOT NULL,
+    hole TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    PRIMARY KEY(set_id, piece_id),
+    UNIQUE(set_id)
+);
+CREATE TABLE IF NOT EXISTS covered_events (
+    set_id TEXT NOT NULL,
+    piece_id TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(set_id, piece_id, n)
+);
+CREATE TABLE IF NOT EXISTS covered_returns (
+    set_id TEXT NOT NULL,
+    piece_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(set_id, piece_id)
+);
+CREATE TABLE IF NOT EXISTS covered_requests (
+    request_id TEXT PRIMARY KEY,
+    signature TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
 '''
 
 
@@ -94,3 +126,63 @@ def save_handoff(db, receipt):
 
 def load_handoff(db, set_id, piece_id):
     return _read(db, 'SELECT payload FROM handoffs WHERE set_id=? AND piece_id=?', (set_id, piece_id))
+
+
+def load_covered_meta(db, set_id, piece_id):
+    row = db.execute('''SELECT evidence_id, intake_id, parent_handoff_id, decision_id, hole, translation
+                        FROM covered_handoffs WHERE set_id=? AND piece_id=?''', (set_id, piece_id)).fetchone()
+    if row is None:
+        return None
+    return {'evidence_id': row[0], 'intake_id': row[1], 'parent_handoff_id': row[2],
+            'decision_id': row[3], 'hole': row[4], 'translation': json.loads(row[5])}
+
+
+def load_covered_meta_by_set(db, set_id):
+    row = db.execute('SELECT piece_id FROM covered_handoffs WHERE set_id=?', (set_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def save_covered_meta(db, set_id, piece_id, covered):
+    db.execute('INSERT INTO covered_handoffs VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+               (set_id, piece_id, covered['evidence_id'], covered['intake_id'],
+                covered['parent_handoff_id'], covered['decision_id'], covered['hole'],
+                json_text(covered['translation'])))
+
+
+def load_covered_events(db, set_id, piece_id):
+    rows = db.execute('SELECT n, payload FROM covered_events WHERE set_id=? AND piece_id=? ORDER BY n',
+                      (set_id, piece_id)).fetchall()
+    return [json.loads(row[1]) for row in rows]
+
+
+def save_covered_event(db, set_id, piece_id, n, digest, record):
+    db.execute('INSERT INTO covered_events VALUES (?, ?, ?, ?, ?)',
+               (set_id, piece_id, n, digest, json_text(record)))
+
+
+def load_covered_event_digest(db, set_id, piece_id, n):
+    row = db.execute('SELECT fingerprint FROM covered_events WHERE set_id=? AND piece_id=? AND n=?',
+                     (set_id, piece_id, n)).fetchone()
+    return None if row is None else row[0]
+
+
+def load_covered_return(db, set_id, piece_id):
+    row = db.execute('SELECT fingerprint, payload FROM covered_returns WHERE set_id=? AND piece_id=?',
+                     (set_id, piece_id)).fetchone()
+    return None if row is None else (row[0], json.loads(row[1]))
+
+
+def save_covered_return(db, set_id, piece_id, digest, payload):
+    db.execute('INSERT INTO covered_returns VALUES (?, ?, ?, ?)',
+               (set_id, piece_id, digest, json_text(payload)))
+
+
+def load_covered_request(db, request_id):
+    row = db.execute('SELECT signature, payload FROM covered_requests WHERE request_id=?',
+                     (request_id,)).fetchone()
+    return None if row is None else (row[0], json.loads(row[1]))
+
+
+def save_covered_request(db, request_id, signature, payload):
+    db.execute('INSERT INTO covered_requests VALUES (?, ?, ?)', (request_id, signature, json_text(payload)))
+

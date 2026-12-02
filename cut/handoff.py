@@ -1,5 +1,6 @@
 from dataclasses import asdict, dataclass
 
+from cut.covered import handoff_view, return_covered_piece
 from cut.execution import check_production_record, get_production_record
 from cut.intake import get_intake
 from cut.store import load_handoff, save_handoff, save_production
@@ -15,7 +16,9 @@ class HandoffReceipt:
 
 
 def return_piece(db, value):
-    fields(value, ('intake_id', 'set_id', 'piece_id', 'production'))
+    fields(value, ('intake_id', 'set_id', 'piece_id', 'production'), ('covered_hole',))
+    if 'covered_hole' in value:
+        return return_covered_piece(db, value)
     intake = get_intake(db, identifier(value['intake_id'], 'intake_id'))
     set_id = identifier(value['set_id'], 'set_id')
     piece_id = identifier(value['piece_id'], 'piece_id')
@@ -24,16 +27,15 @@ def return_piece(db, value):
     if prior is not None:
         if prior['intake_id'] != intake.intake_id or get_production_record(db, intake.intake_id) != production:
             raise BusinessError(409, 'handoff_conflict', piece_id=piece_id)
-        return HandoffReceipt(**prior), False
+        bare = {key: prior[key] for key in ('handoff_id', 'intake_id', 'duty', 'production')}
+        return asdict(HandoffReceipt(**bare)), False
     record = asdict(production)
     receipt = HandoffReceipt(f'handoff-{intake.intake_id}', intake.intake_id, intake.duty, record)
     save_production(db, intake.intake_id, record)
     save_handoff(db, asdict(receipt))
-    return receipt, True
+    return asdict(receipt), True
 
 
 def get_handoff(db, set_id, piece_id):
-    value = load_handoff(db, set_id, piece_id)
-    if value is None:
-        raise BusinessError(404, 'piece_not_returned', set_id=set_id, piece_id=piece_id)
-    return HandoffReceipt(**value)
+    return handoff_view(db, set_id, piece_id)
+
